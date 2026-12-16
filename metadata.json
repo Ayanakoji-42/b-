@@ -1,0 +1,6 @@
+{
+  "name": "b²",
+  "description": "A warm, soothing personal productivity assistant that tracks daily consistency, sends gentle nudges, and analyzes phone-wide screen time to guide where you focus.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

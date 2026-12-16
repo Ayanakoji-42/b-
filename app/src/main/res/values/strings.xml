@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">b²</string>
+    <string name="nav_today">Today</string>
+    <string name="nav_phone_time">Phone Time</string>
+    <string name="settings_title">Assistant &amp; Nudges</string>
+    <string name="nudge_channel_name">Consistency Nudges</string>
+    <string name="nudge_channel_desc">Gentle daily reminders when your productive check-in or focus rhythm is slipping</string>
+    <string name="assistant_firebase_notice">Sample assistant brief — live Gemini coaching requires Firebase.</string>
+</resources>
