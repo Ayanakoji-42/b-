@@ -2,8 +2,17 @@
     <string name="app_name">b²</string>
     <string name="nav_today">Today</string>
     <string name="nav_phone_time">Phone Time</string>
-    <string name="settings_title">Assistant &amp; Nudges</string>
+    <string name="nav_consistency">Consistency</string>
+    <string name="nav_history">History</string>
+    <string name="settings_title">Goal &amp; Preferences</string>
     <string name="nudge_channel_name">Consistency Nudges</string>
-    <string name="nudge_channel_desc">Gentle daily reminders when your productive check-in or focus rhythm is slipping</string>
-    <string name="assistant_firebase_notice">Sample assistant brief — live Gemini coaching requires Firebase.</string>
+    <string name="nudge_channel_desc">Gentle daily reminders when your productive focus target has not been met</string>
+    <string name="pomodoro_channel_name">Focus Timer Completion</string>
+    <string name="pomodoro_channel_desc">Local alerts when a Pomodoro focus session completes</string>
+    <string name="widget_consistency_name">b² Consistency</string>
+    <string name="widget_consistency_desc">Smooth green 14-day or 30-day focus consistency trend</string>
+    <string name="widget_focus_name">b² Quick Focus</string>
+    <string name="widget_focus_desc">One-tap circular Pomodoro focus starter and live session timer</string>
+    <string name="widget_time_left_name">b² Time Left Today</string>
+    <string name="widget_time_left_desc">Live countdown until local midnight</string>
 </resources>

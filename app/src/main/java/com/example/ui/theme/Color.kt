@@ -3,54 +3,60 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // ============================================================================
-// LIGHT MODE PALETTE — Warm Ivory, Soft Cream, Charcoal & Natural Sage
+// LIGHT MODE PALETTE — Soothing Cream, Warm Off-White, Charcoal & Forest Green
 // ============================================================================
-val LightMainBackground = Color(0xFFF5F4EF)        // Warm ivory
+val LightMainBackground = Color(0xFFF5F4EF)        // Soothing cream / warm ivory
 val LightSecondaryBackground = Color(0xFFEFEEE7)   // Soft cream
 val LightCardBackground = Color(0xFFFAF9F5)        // Warm off-white
-val LightPrimaryText = Color(0xFF292D2A)           // Deep charcoal
-val LightSecondaryText = Color(0xFF858A84)         // Muted grey
-val LightPrimaryGreen = Color(0xFF668C72)          // Natural sage
-val LightSecondaryGreen = Color(0xFF789B80)        // Soft forest green
-val LightSubtleGreenSurface = Color(0xFFE7EEE6)    // Pale sage
-val LightBorder = Color(0xFFE4E2DA)                // Warm grey border
-val LightSecondaryAccent = Color(0xFFBBA982)       // Muted champagne
+val LightPrimaryText = Color(0xFF242825)           // Deep charcoal
+val LightSecondaryText = Color(0xFF7D837C)         // Muted grey
+val LightPrimaryGreen = Color(0xFF2F5E44)          // Deep forest green
+val LightSecondaryGreen = Color(0xFF5D856B)        // Muted natural green
+val LightSubtleGreenSurface = Color(0xFFE5EDE6)    // Pale natural green surface
+val LightBorder = Color(0xFFE3E1D8)                // Warm grey border
+val LightSecondaryAccent = Color(0xFFB4A37E)       // Muted champagne
 val LightSecondaryAccentContainer = Color(0xFFF2ECE0)
-val LightOnSecondaryAccentContainer = Color(0xFF3F3828)
+val LightOnSecondaryAccentContainer = Color(0xFF3E3728)
 
 // ============================================================================
-// DARK MODE PALETTE — Deep Charcoal, Graphite, Soft Ivory & Natural Green
+// DARK MODE PALETTE — Deep Charcoal, Dark Grey, Warm Cream & Natural Green
 // ============================================================================
-val DarkMainBackground = Color(0xFF191D1B)         // Deep charcoal
-val DarkSecondaryBackground = Color(0xFF212623)    // Graphite
-val DarkCardBackground = Color(0xFF272E2A)         // Muted charcoal
-val DarkPrimaryText = Color(0xFFE9EAE4)            // Soft ivory
-val DarkSecondaryText = Color(0xFFA1A9A1)          // Muted grey
+val DarkMainBackground = Color(0xFF161A18)         // Near-black charcoal
+val DarkSecondaryBackground = Color(0xFF1E2420)    // Dark graphite
+val DarkCardBackground = Color(0xFF242B27)         // Muted charcoal surface
+val DarkPrimaryText = Color(0xFFECEAE1)            // Warm cream text
+val DarkSecondaryText = Color(0xFF9EA69E)          // Muted grey
 val DarkPrimaryGreen = Color(0xFF8FB79A)           // Soft natural green
-val DarkSecondaryGreen = Color(0xFF709A7B)         // Muted forest green
-val DarkSubtleGreenSurface = Color(0xFF29382F)     // Deep muted green
-val DarkBorder = Color(0xFF343B36)                 // Dark grey border
+val DarkSecondaryGreen = Color(0xFF6B9476)         // Muted forest green
+val DarkSubtleGreenSurface = Color(0xFF25352B)     // Deep forest green tint
+val DarkBorder = Color(0xFF313833)                 // Dark grey border
 val DarkSecondaryAccent = Color(0xFFB5A47E)        // Muted bronze
-val DarkSecondaryAccentContainer = Color(0xFF302C23)
+val DarkSecondaryAccentContainer = Color(0xFF2E2A22)
 val DarkOnSecondaryAccentContainer = Color(0xFFEAE2CF)
 
 // ============================================================================
-// GREEN CONSISTENCY SCALE (Maps, Progress Rings & Productivity Graphs)
+// GREEN CONSISTENCY SCALE (Smooth Line Graphs & Progress Indicators ONLY)
 // ============================================================================
-// Light scale: subtle pale sage -> soft sage -> natural sage -> deeper forest sage
-val GreenScaleLightEmpty = Color(0xFFECEAE2)       // Neutral unfilled cell/track
-val GreenScaleLightLow = Color(0xFFCFE0D1)         // Lower activity
-val GreenScaleLightMid = Color(0xFF93B69B)         // Moderate activity
-val GreenScaleLightHigh = Color(0xFF5D8369)        // High / goal activity
-val GreenScaleLightLine = Color(0xFF668C72)        // Graph line & active ring
+val GreenScaleLightEmpty = Color(0xFFEAE8DF)
+val GreenScaleLightLow = Color(0xFFC9DDC9)
+val GreenScaleLightMid = Color(0xFF7FA68A)
+val GreenScaleLightHigh = Color(0xFF2F5E44)
+val GreenScaleLightLine = Color(0xFF36694C)
 
-// Dark scale: neutral graphite -> muted deep sage -> soft forest -> bright natural sage
-val GreenScaleDarkEmpty = Color(0xFF2E3531)        // Neutral unfilled cell/track
-val GreenScaleDarkLow = Color(0xFF364B3E)          // Lower activity
-val GreenScaleDarkMid = Color(0xFF557D61)          // Moderate activity
-val GreenScaleDarkHigh = Color(0xFF8FB79A)         // High / goal activity
-val GreenScaleDarkLine = Color(0xFF8FB79A)         // Graph line & active ring
+val GreenScaleDarkEmpty = Color(0xFF2B322E)
+val GreenScaleDarkLow = Color(0xFF364B3E)
+val GreenScaleDarkMid = Color(0xFF557D61)
+val GreenScaleDarkHigh = Color(0xFF8FB79A)
+val GreenScaleDarkLine = Color(0xFF8FB79A)
 
-// Restrained distraction tone for phone usage breakdown (never neon)
+// Dedicated Full-Screen Focus Timer Palette (Charcoal + Cream + Natural Green)
+val PomodoroFocusBackground = Color(0xFF121513)
+val PomodoroFocusSurface = Color(0xFF1C211E)
+val PomodoroFocusCream = Color(0xFFF1EDE3)
+val PomodoroFocusMuted = Color(0xFF98A098)
+val PomodoroFocusGreen = Color(0xFF8FB79A)
+val PomodoroFocusTrack = Color(0xFF272E29)
+
+// Restrained distraction tone for phone usage breakdown
 val MutedDistractionLight = Color(0xFFB08475)
 val MutedDistractionDark = Color(0xFFC29687)

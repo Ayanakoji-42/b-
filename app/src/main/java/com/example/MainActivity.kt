@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -35,9 +36,13 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -63,6 +68,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,16 +82,20 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.local.TimerStatus
 import com.example.ui.CadenceUiState
 import com.example.ui.CadenceViewModel
-import com.example.ui.components.CheckInEditorSheet
 import com.example.ui.components.SettingsNudgeSheet
+import com.example.ui.screens.ConsistencyScreen
+import com.example.ui.screens.FocusHistoryScreen
 import com.example.ui.screens.PhoneTimeScreen
+import com.example.ui.screens.PomodoroScreen
 import com.example.ui.screens.TodayScreen
 import com.example.ui.theme.CadenceTheme
 import com.example.ui.theme.LocalConsistencyTokens
@@ -94,14 +104,20 @@ import com.example.ui.theme.isThemeDark
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class CadenceTab(val pageIndex: Int) {
+enum class CadenceTab(val pageIndex: Int) {
     TODAY(0),
     PHONE_TIME(1),
+    CONSISTENCY(2),
+    HISTORY(3),
 }
 
 class MainActivity : ComponentActivity() {
+    private var launchTargetTab by mutableIntStateOf(CadenceTab.TODAY.pageIndex)
+    private var launchOpenPomodoro by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleLaunchIntent(intent)
         enableEdgeToEdge()
         val app = application as CadenceApplication
         setContent {
@@ -111,9 +127,26 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val darkTheme = isThemeDark(uiState.preferences.themeMode)
 
-            LaunchedEffect(darkTheme) {
+            var showFullTimer by rememberSaveable { mutableStateOf(false) }
+
+            LaunchedEffect(launchOpenPomodoro) {
+                if (launchOpenPomodoro) {
+                    showFullTimer = true
+                    launchOpenPomodoro = false
+                }
+            }
+
+            val activePomodoro = uiState.pomodoroSnapshot?.activeState
+            val timerOverlayVisible = showFullTimer &&
+                activePomodoro != null &&
+                activePomodoro.status != TimerStatus.IDLE &&
+                activePomodoro.sessionId != null
+
+            val effectiveDarkBars = darkTheme || timerOverlayVisible
+
+            LaunchedEffect(effectiveDarkBars) {
                 enableEdgeToEdge(
-                    statusBarStyle = if (darkTheme) {
+                    statusBarStyle = if (effectiveDarkBars) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(
@@ -121,7 +154,7 @@ class MainActivity : ComponentActivity() {
                             AndroidColor.TRANSPARENT,
                         )
                     },
-                    navigationBarStyle = if (darkTheme) {
+                    navigationBarStyle = if (effectiveDarkBars) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(
@@ -136,9 +169,43 @@ class MainActivity : ComponentActivity() {
                 CadenceAppShell(
                     uiState = uiState,
                     viewModel = viewModel,
+                    requestedTabIndex = launchTargetTab,
+                    onConsumeRequestedTab = { launchTargetTab = -1 },
+                    showFullTimer = timerOverlayVisible,
+                    onSetFullTimerVisible = { showFullTimer = it },
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_OPEN_POMODORO, false)) {
+            launchOpenPomodoro = true
+            launchTargetTab = CadenceTab.TODAY.pageIndex
+            return
+        }
+        when (intent.getStringExtra(EXTRA_OPEN_TAB)) {
+            TAB_CONSISTENCY -> launchTargetTab = CadenceTab.CONSISTENCY.pageIndex
+            TAB_PHONE_TIME -> launchTargetTab = CadenceTab.PHONE_TIME.pageIndex
+            TAB_HISTORY -> launchTargetTab = CadenceTab.HISTORY.pageIndex
+            TAB_TODAY -> launchTargetTab = CadenceTab.TODAY.pageIndex
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_POMODORO = "extra_open_pomodoro"
+        const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val TAB_TODAY = "today"
+        const val TAB_PHONE_TIME = "phone_time"
+        const val TAB_CONSISTENCY = "consistency"
+        const val TAB_HISTORY = "history"
     }
 }
 
@@ -147,22 +214,32 @@ class MainActivity : ComponentActivity() {
 fun CadenceAppShell(
     uiState: CadenceUiState,
     viewModel: CadenceViewModel,
+    requestedTabIndex: Int,
+    onConsumeRequestedTab: () -> Unit,
+    showFullTimer: Boolean,
+    onSetFullTimerVisible: (Boolean) -> Unit,
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { CadenceTab.entries.size })
     val coroutineScope = rememberCoroutineScope()
 
-    var showCheckInEditor by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showStartupIntro by rememberSaveable { mutableStateOf(!reducedMotion) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(requestedTabIndex) {
+        if (requestedTabIndex in CadenceTab.entries.indices) {
+            pagerState.scrollToPage(requestedTabIndex)
+            onConsumeRequestedTab()
+        }
+    }
+
     LaunchedEffect(reducedMotion) {
         if (reducedMotion) {
             showStartupIntro = false
         } else if (showStartupIntro) {
-            delay(760L)
+            delay(700L)
             showStartupIntro = false
         }
     }
@@ -176,10 +253,10 @@ fun CadenceAppShell(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshPhoneUsage()
+        viewModel.onAppResumed()
     }
 
-    if (pagerState.currentPage != CadenceTab.TODAY.pageIndex) {
+    if (pagerState.currentPage != CadenceTab.TODAY.pageIndex && !showFullTimer) {
         BackHandler {
             coroutineScope.launch {
                 if (reducedMotion) {
@@ -286,40 +363,23 @@ fun CadenceAppShell(
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 tonalElevation = 0.dp,
                             ) {
-                                NavigationBarItem(
-                                    selected = pagerState.currentPage == CadenceTab.TODAY.pageIndex,
-                                    onClick = { animateToTab(CadenceTab.TODAY) },
-                                    colors = navItemColors,
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (pagerState.currentPage == CadenceTab.TODAY.pageIndex) {
-                                                Icons.Rounded.CheckCircle
-                                            } else {
-                                                Icons.Outlined.CheckCircle
-                                            },
-                                            contentDescription = stringResource(R.string.nav_today),
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.nav_today)) },
-                                    modifier = Modifier.testTag("nav_today_tab"),
-                                )
-                                NavigationBarItem(
-                                    selected = pagerState.currentPage == CadenceTab.PHONE_TIME.pageIndex,
-                                    onClick = { animateToTab(CadenceTab.PHONE_TIME) },
-                                    colors = navItemColors,
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (pagerState.currentPage == CadenceTab.PHONE_TIME.pageIndex) {
-                                                Icons.Rounded.PhoneAndroid
-                                            } else {
-                                                Icons.Outlined.PhoneAndroid
-                                            },
-                                            contentDescription = stringResource(R.string.nav_phone_time),
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.nav_phone_time)) },
-                                    modifier = Modifier.testTag("nav_phone_time_tab"),
-                                )
+                                CadenceTab.entries.forEach { tab ->
+                                    val selected = pagerState.currentPage == tab.pageIndex
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { animateToTab(tab) },
+                                        colors = navItemColors,
+                                        icon = { TabIcon(tab = tab, selected = selected) },
+                                        label = {
+                                            Text(
+                                                text = tabLabel(tab),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("nav_${tab.name.lowercase()}_tab"),
+                                    )
+                                }
                             }
                         }
                     }
@@ -334,38 +394,16 @@ fun CadenceAppShell(
                         NavigationRail(
                             containerColor = MaterialTheme.colorScheme.surface,
                         ) {
-                            NavigationRailItem(
-                                selected = pagerState.currentPage == CadenceTab.TODAY.pageIndex,
-                                onClick = { animateToTab(CadenceTab.TODAY) },
-                                colors = railItemColors,
-                                icon = {
-                                    Icon(
-                                        imageVector = if (pagerState.currentPage == CadenceTab.TODAY.pageIndex) {
-                                            Icons.Rounded.CheckCircle
-                                        } else {
-                                            Icons.Outlined.CheckCircle
-                                        },
-                                        contentDescription = stringResource(R.string.nav_today),
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.nav_today)) },
-                            )
-                            NavigationRailItem(
-                                selected = pagerState.currentPage == CadenceTab.PHONE_TIME.pageIndex,
-                                onClick = { animateToTab(CadenceTab.PHONE_TIME) },
-                                colors = railItemColors,
-                                icon = {
-                                    Icon(
-                                        imageVector = if (pagerState.currentPage == CadenceTab.PHONE_TIME.pageIndex) {
-                                            Icons.Rounded.PhoneAndroid
-                                        } else {
-                                            Icons.Outlined.PhoneAndroid
-                                        },
-                                        contentDescription = stringResource(R.string.nav_phone_time),
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.nav_phone_time)) },
-                            )
+                            CadenceTab.entries.forEach { tab ->
+                                val selected = pagerState.currentPage == tab.pageIndex
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { animateToTab(tab) },
+                                    colors = railItemColors,
+                                    icon = { TabIcon(tab = tab, selected = selected) },
+                                    label = { Text(tabLabel(tab)) },
+                                )
+                            }
                         }
                         VerticalDivider(color = MaterialTheme.colorScheme.outline)
                     }
@@ -381,9 +419,15 @@ fun CadenceAppShell(
                             CadenceTab.TODAY.pageIndex -> TodayScreen(
                                 uiState = uiState,
                                 entranceActive = !showStartupIntro,
-                                onAddQuickMinutes = viewModel::addQuickMinutes,
-                                onOpenCheckInEditor = { showCheckInEditor = true },
+                                onStartPomodoro = { mins, task, cat, desc ->
+                                    viewModel.startPomodoroSession(mins, task, cat, desc) {
+                                        onSetFullTimerVisible(true)
+                                    }
+                                },
+                                onOpenFullTimer = { onSetFullTimerVisible(true) },
                                 onOpenPhoneTime = { animateToTab(CadenceTab.PHONE_TIME) },
+                                onOpenConsistency = { animateToTab(CadenceTab.CONSISTENCY) },
+                                onOpenSettings = { showSettingsSheet = true },
                             )
                             CadenceTab.PHONE_TIME.pageIndex -> PhoneTimeScreen(
                                 uiState = uiState,
@@ -391,30 +435,52 @@ fun CadenceAppShell(
                                 onRefreshUsage = viewModel::refreshPhoneUsage,
                                 onCycleAppBucket = viewModel::cycleAppBucket,
                             )
+                            CadenceTab.CONSISTENCY.pageIndex -> ConsistencyScreen(
+                                uiState = uiState,
+                                onSelectPeriod = viewModel::selectAnalyticsPeriod,
+                                onStepOffset = viewModel::stepAnalyticsOffset,
+                                onResetToCurrent = viewModel::resetAnalyticsToCurrent,
+                            )
+                            CadenceTab.HISTORY.pageIndex -> FocusHistoryScreen(
+                                uiState = uiState,
+                                onSelectDate = viewModel::selectHistoryDate,
+                            )
                         }
                     }
                 }
             }
         }
 
+        // Full-screen distraction-free Pomodoro Focus overlay
+        val pomodoroSnap = uiState.pomodoroSnapshot
         AnimatedVisibility(
-            visible = showStartupIntro,
+            visible = showFullTimer && pomodoroSnap != null && pomodoroSnap.activeState.status != TimerStatus.IDLE,
+            enter = fadeIn(tween(if (reducedMotion) 0 else 220)),
+            exit = fadeOut(tween(if (reducedMotion) 0 else 200)),
+        ) {
+            if (pomodoroSnap != null) {
+                PomodoroScreen(
+                    snapshot = pomodoroSnap,
+                    onPause = viewModel::pausePomodoro,
+                    onResume = viewModel::resumePomodoro,
+                    onRestart = viewModel::restartPomodoro,
+                    onEndSession = {
+                        viewModel.endPomodoroEarly {
+                            onSetFullTimerVisible(false)
+                        }
+                    },
+                    onMinimize = { onSetFullTimerVisible(false) },
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showStartupIntro && !showFullTimer,
             enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(340)) + scaleOut(targetScale = 1.04f, animationSpec = tween(340)),
+            exit = fadeOut(tween(320)) + scaleOut(targetScale = 1.04f, animationSpec = tween(320)),
         ) {
             StartupAnimationOverlay()
         }
-    }
-
-    if (showCheckInEditor) {
-        CheckInEditorSheet(
-            initialMinutes = uiState.metrics.todayMinutes,
-            initialNote = uiState.metrics.todayNote,
-            initialEnergy = uiState.metrics.todayEnergy,
-            dailyGoalMinutes = uiState.metrics.dailyGoalMinutes,
-            onDismiss = { showCheckInEditor = false },
-            onSave = viewModel::saveTodayCheckIn,
-        )
     }
 
     if (showSettingsSheet) {
@@ -424,10 +490,33 @@ fun CadenceAppShell(
             onUpdateGoal = viewModel::updateGoalMinutes,
             onUpdateFocusPriority = viewModel::updateFocusPriority,
             onUpdateThemeMode = viewModel::updateThemeMode,
+            onUpdateDefaultWidgetFocusMinutes = viewModel::updateDefaultWidgetFocusMinutes,
             onUpdateNudgeSettings = viewModel::updateNudgeSettings,
             onSendTestNudge = viewModel::sendTestNudge,
         )
     }
+}
+
+@Composable
+private fun TabIcon(tab: CadenceTab, selected: Boolean) {
+    val vector = when (tab) {
+        CadenceTab.TODAY -> if (selected) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle
+        CadenceTab.PHONE_TIME -> if (selected) Icons.Rounded.PhoneAndroid else Icons.Outlined.PhoneAndroid
+        CadenceTab.CONSISTENCY -> if (selected) Icons.Rounded.AutoGraph else Icons.Outlined.AutoGraph
+        CadenceTab.HISTORY -> if (selected) Icons.Rounded.History else Icons.Outlined.History
+    }
+    Icon(
+        imageVector = vector,
+        contentDescription = tabLabel(tab),
+    )
+}
+
+@Composable
+private fun tabLabel(tab: CadenceTab): String = when (tab) {
+    CadenceTab.TODAY -> stringResource(R.string.nav_today)
+    CadenceTab.PHONE_TIME -> stringResource(R.string.nav_phone_time)
+    CadenceTab.CONSISTENCY -> stringResource(R.string.nav_consistency)
+    CadenceTab.HISTORY -> stringResource(R.string.nav_history)
 }
 
 @Composable
@@ -451,14 +540,14 @@ private fun StartupAnimationOverlay() {
         launch {
             ringProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 640, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
             )
         }
         launch {
-            delay(100L)
+            delay(90L)
             textAlpha.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 320),
+                animationSpec = tween(durationMillis = 300),
             )
         }
     }

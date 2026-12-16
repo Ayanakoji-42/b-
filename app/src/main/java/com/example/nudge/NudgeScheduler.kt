@@ -18,14 +18,15 @@ import java.util.Calendar
 
 object NudgeScheduler {
     const val CHANNEL_ID = "cadence_nudge_channel"
+    const val POMODORO_CHANNEL_ID = "cadence_pomodoro_channel"
     private const val NOTIFICATION_ID = 1042
+    private const val POMODORO_NOTIFICATION_ID = 1043
     private const val ALARM_REQUEST_CODE = 2042
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val existing = manager.getNotificationChannel(CHANNEL_ID)
-            if (existing == null) {
+            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     context.getString(R.string.nudge_channel_name),
@@ -34,6 +35,16 @@ object NudgeScheduler {
                     description = context.getString(R.string.nudge_channel_desc)
                 }
                 manager.createNotificationChannel(channel)
+            }
+            if (manager.getNotificationChannel(POMODORO_CHANNEL_ID) == null) {
+                val pomodoroChannel = NotificationChannel(
+                    POMODORO_CHANNEL_ID,
+                    context.getString(R.string.pomodoro_channel_name),
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = context.getString(R.string.pomodoro_channel_desc)
+                }
+                manager.createNotificationChannel(pomodoroChannel)
             }
         }
     }
@@ -81,6 +92,35 @@ object NudgeScheduler {
         context: Context,
         title: String,
         message: String,
+    ): Boolean = postNotificationInternal(
+        context = context,
+        channelId = CHANNEL_ID,
+        notificationId = NOTIFICATION_ID,
+        title = title,
+        message = message,
+        priority = NotificationCompat.PRIORITY_DEFAULT,
+    )
+
+    fun postPomodoroCompleteNotification(
+        context: Context,
+        title: String,
+        message: String,
+    ): Boolean = postNotificationInternal(
+        context = context,
+        channelId = POMODORO_CHANNEL_ID,
+        notificationId = POMODORO_NOTIFICATION_ID,
+        title = title,
+        message = message,
+        priority = NotificationCompat.PRIORITY_HIGH,
+    )
+
+    private fun postNotificationInternal(
+        context: Context,
+        channelId: String,
+        notificationId: Int,
+        title: String,
+        message: String,
+        priority: Int,
     ): Boolean {
         ensureChannel(context)
         if (!hasNotificationPermission(context)) return false
@@ -90,23 +130,23 @@ object NudgeScheduler {
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
-            0,
+            notificationId,
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher_round)
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(priority)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
             .build()
 
         return try {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
             true
         } catch (_: SecurityException) {
             false

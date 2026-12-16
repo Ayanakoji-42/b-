@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import com.example.data.repository.DateKeyHelper
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -53,74 +54,156 @@ class PhoneUsageTracker(private val context: Context) {
                     ?: return@withContext PhoneUsageSummary(hasPermission = true)
 
             val now = System.currentTimeMillis()
-            val startOfDay = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-
-            val perAppMillis = computeTodayUsageFromEvents(usageManager, startOfDay, now)
-                .ifEmpty { computeFallbackDailyUsage(usageManager, startOfDay, now) }
+            val startOfToday = startOfDayMillis(0)
+            val startOfYesterday = startOfDayMillis(1)
+            val startOfSevenDaysAgo = startOfDayMillis(6)
 
             val pm = context.packageManager
             val launcherPackages = queryLauncherPackages(pm)
 
+            val todayParsed = parseEventsWindow(
+                usageManager = usageManager,
+                startMillis = startOfToday,
+                endMillis = now,
+                pm = pm,
+                launcherPackages = launcherPackages,
+            )
+
+            // Fallback to aggregated stats if event stream was empty on device
+            val perAppMillis = todayParsed.perAppMillis.ifEmpty {
+                computeFallbackDailyUsage(usageManager, startOfToday, now, pm, launcherPackages)
+            }
+
+            val rawTotalMillis = perAppMillis.values.sum()
             val items = perAppMillis.entries
-                .filter { (pkg, millis) ->
-                    millis >= 30_000L &&
-                        pkg != context.packageName &&
-                        !isSystemNoisePackage(pkg) &&
-                        (launcherPackages.isEmpty() || pkg in launcherPackages || isKnownUsefulApp(pm, pkg))
-                }
+                .filter { (_, millis) -> millis >= 10_000L }
+                .sortedByDescending { it.value }
                 .map { (pkg, millis) ->
                     val appInfo = getApplicationInfoOrNull(pm, pkg)
                     val appName = appInfo?.let { pm.getApplicationLabel(it).toString() }
                         ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
                     val categoryLabel = resolveCategoryLabel(appInfo)
                     val bucket = customRules[pkg] ?: classifyBucket(pkg, appInfo)
+                    val pct = if (rawTotalMillis > 0L) {
+                        ((millis.toFloat() / rawTotalMillis.toFloat()) * 100f).coerceIn(0f, 100f)
+                    } else {
+                        0f
+                    }
                     AppUsageItem(
                         packageName = pkg,
                         appName = appName,
                         durationMillis = millis,
+                        percentageOfTotal = pct,
+                        sessionCount = todayParsed.perAppSessions[pkg] ?: 0,
                         bucket = bucket,
                         categoryLabel = categoryLabel,
                     )
                 }
-                .sortedByDescending { it.durationMillis }
 
             val totalMillis = items.sumOf { it.durationMillis }
             val productiveMillis = items.filter { it.bucket == UsageBucket.PRODUCTIVE }.sumOf { it.durationMillis }
             val neutralMillis = items.filter { it.bucket == UsageBucket.NEUTRAL }.sumOf { it.durationMillis }
             val distractionMillis = items.filter { it.bucket == UsageBucket.DISTRACTION }.sumOf { it.durationMillis }
 
-            val sevenDayAvg = computeSevenDayAverage(usageManager, now)
+            // 7-day event & daily breakdown (strictly real events stored locally by Android)
+            val weeklyParsed = parseEventsWindow(
+                usageManager = usageManager,
+                startMillis = startOfSevenDaysAgo,
+                endMillis = now,
+                pm = pm,
+                launcherPackages = launcherPackages,
+            )
+
+            val recent7Keys = DateKeyHelper.recentDateKeys(7)
+            val weeklyDailyTotals = recent7Keys.map { key ->
+                DailyPhoneUsagePoint(
+                    dateKey = key,
+                    label = DateKeyHelper.formatShortDate(key),
+                    totalMillis = weeklyParsed.perDayMillis[key] ?: 0L,
+                )
+            }
+            val trackedDaysCount = weeklyDailyTotals.count { it.totalMillis > 0L }
+            val divisor = trackedDaysCount.coerceAtLeast(1)
+            val sevenDayAvg = if (trackedDaysCount > 0) {
+                weeklyDailyTotals.sumOf { it.totalMillis } / divisor
+            } else {
+                computeFallbackSevenDayAverage(usageManager, now)
+            }
+
+            val yesterdayKey = DateKeyHelper.keyForDaysAgo(1)
+            val yesterdayMillis = weeklyParsed.perDayMillis[yesterdayKey]
+                ?: computeFallbackDailyUsage(usageManager, startOfYesterday, startOfToday, pm, launcherPackages).values.sum()
+
+            val timeOfDayToday = TimeOfDayWindow.entries.map { window ->
+                TimeOfDayUsageBucket(
+                    window = window,
+                    todayMillis = todayParsed.perWindowMillis[window] ?: 0L,
+                    weeklyAvgMillis = (weeklyParsed.perWindowMillis[window] ?: 0L) / divisor,
+                )
+            }
+
+            val peakToday = timeOfDayToday
+                .filter { it.todayMillis > 0L }
+                .maxByOrNull { it.todayMillis }
+                ?.window
+
+            val recurringWeeklyPeak = if (trackedDaysCount >= 2) {
+                timeOfDayToday
+                    .filter { it.weeklyAvgMillis > 0L }
+                    .maxByOrNull { it.weeklyAvgMillis }
+                    ?.window
+            } else {
+                null
+            }
 
             PhoneUsageSummary(
                 hasPermission = true,
                 totalScreenMillis = totalMillis,
+                yesterdayScreenMillis = yesterdayMillis,
+                sevenDayAvgMillis = sevenDayAvg,
                 productiveMillis = productiveMillis,
                 neutralMillis = neutralMillis,
                 distractionMillis = distractionMillis,
-                topApps = items.take(15),
-                sevenDayAvgMillis = sevenDayAvg,
+                topApps = items.take(25),
+                timeOfDayToday = timeOfDayToday,
+                weeklyDailyTotals = weeklyDailyTotals,
+                peakWindowToday = peakToday,
+                recurringPeakWindowWeekly = recurringWeeklyPeak,
+                trackedDaysCount = trackedDaysCount,
                 lastUpdatedMillis = now,
             )
         }
 
-    private fun computeTodayUsageFromEvents(
+    private data class ParsedEventsResult(
+        val perAppMillis: Map<String, Long>,
+        val perAppSessions: Map<String, Int>,
+        val perWindowMillis: Map<TimeOfDayWindow, Long>,
+        val perDayMillis: Map<String, Long>,
+    )
+
+    private fun parseEventsWindow(
         usageManager: UsageStatsManager,
-        startOfDay: Long,
-        now: Long,
-    ): Map<String, Long> {
-        val events = usageManager.queryEvents(startOfDay, now) ?: return emptyMap()
-        val totals = mutableMapOf<String, Long>()
+        startMillis: Long,
+        endMillis: Long,
+        pm: PackageManager,
+        launcherPackages: Set<String>,
+    ): ParsedEventsResult {
+        val events = usageManager.queryEvents(startMillis, endMillis)
+            ?: return ParsedEventsResult(emptyMap(), emptyMap(), emptyMap(), emptyMap())
+
+        val appTotals = mutableMapOf<String, Long>()
+        val appSessions = mutableMapOf<String, Int>()
+        val windowTotals = mutableMapOf<TimeOfDayWindow, Long>()
+        val dayTotals = mutableMapOf<String, Long>()
+
         val activeStart = mutableMapOf<String, Long>()
         val event = UsageEvents.Event()
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             val pkg = event.packageName ?: continue
+            if (!isTrackablePackage(pkg, pm, launcherPackages)) continue
+
             val isResume = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
             } else {
@@ -136,36 +219,89 @@ class PhoneUsageTracker(private val context: Context) {
             }
 
             if (isResume) {
-                activeStart[pkg] = event.timeStamp
+                if (!activeStart.containsKey(pkg)) {
+                    appSessions[pkg] = (appSessions[pkg] ?: 0) + 1
+                    activeStart[pkg] = event.timeStamp
+                }
             } else if (isPause) {
                 val started = activeStart.remove(pkg)
                 if (started != null && event.timeStamp > started) {
-                    totals[pkg] = (totals[pkg] ?: 0L) + (event.timeStamp - started)
+                    val clampedEnd = event.timeStamp.coerceAtMost(endMillis)
+                    val clampedStart = started.coerceAtLeast(startMillis)
+                    if (clampedEnd > clampedStart) {
+                        val dur = (clampedEnd - clampedStart).coerceAtMost(4L * 60L * 60L * 1000L)
+                        appTotals[pkg] = (appTotals[pkg] ?: 0L) + dur
+                        attributeIntervalToBuckets(clampedStart, clampedStart + dur, windowTotals, dayTotals)
+                    }
                 }
             }
         }
 
-        // Add currently foregrounded app duration up to now (capped reasonably at 2 hours per single session)
+        // Attribute any currently foregrounded app up to endMillis (capped at 2h)
         activeStart.forEach { (pkg, started) ->
-            if (now > started) {
-                val delta = (now - started).coerceAtMost(2 * 60 * 60 * 1000L)
-                totals[pkg] = (totals[pkg] ?: 0L) + delta
+            if (endMillis > started) {
+                val dur = (endMillis - started).coerceAtMost(2L * 60L * 60L * 1000L)
+                appTotals[pkg] = (appTotals[pkg] ?: 0L) + dur
+                attributeIntervalToBuckets(started, started + dur, windowTotals, dayTotals)
             }
         }
-        return totals
+
+        return ParsedEventsResult(
+            perAppMillis = appTotals,
+            perAppSessions = appSessions,
+            perWindowMillis = windowTotals,
+            perDayMillis = dayTotals,
+        )
+    }
+
+    /**
+     * Splits an interval across local hour boundaries so time-of-day and day attribution stay exact.
+     */
+    private fun attributeIntervalToBuckets(
+        startMs: Long,
+        endMs: Long,
+        windowTotals: MutableMap<TimeOfDayWindow, Long>,
+        dayTotals: MutableMap<String, Long>,
+    ) {
+        var cursor = startMs
+        val cal = Calendar.getInstance()
+        while (cursor < endMs) {
+            cal.timeInMillis = cursor
+            val hour = cal.get(Calendar.HOUR_OF_DAY)
+            val window = TimeOfDayWindow.fromHour(hour)
+            val dateKey = DateKeyHelper.dateKeyForMillis(cursor)
+
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            cal.add(Calendar.HOUR_OF_DAY, 1)
+            val nextHourMs = cal.timeInMillis
+            val chunkEnd = nextHourMs.coerceAtMost(endMs)
+            val chunkDur = (chunkEnd - cursor).coerceAtLeast(0L)
+
+            if (chunkDur > 0L) {
+                windowTotals[window] = (windowTotals[window] ?: 0L) + chunkDur
+                dayTotals[dateKey] = (dayTotals[dateKey] ?: 0L) + chunkDur
+            }
+            cursor = chunkEnd.coerceAtLeast(cursor + 1L)
+        }
     }
 
     private fun computeFallbackDailyUsage(
         usageManager: UsageStatsManager,
-        startOfDay: Long,
-        now: Long,
+        startMillis: Long,
+        endMillis: Long,
+        pm: PackageManager,
+        launcherPackages: Set<String>,
     ): Map<String, Long> {
-        val stats = usageManager.queryAndAggregateUsageStats(startOfDay, now) ?: return emptyMap()
-        return stats.mapValues { (_, stat) -> stat.totalTimeInForeground }
+        val stats = usageManager.queryAndAggregateUsageStats(startMillis, endMillis) ?: return emptyMap()
+        return stats
+            .filterKeys { isTrackablePackage(it, pm, launcherPackages) }
+            .mapValues { (_, stat) -> stat.totalTimeInForeground }
             .filterValues { it > 0L }
     }
 
-    private fun computeSevenDayAverage(usageManager: UsageStatsManager, now: Long): Long {
+    private fun computeFallbackSevenDayAverage(usageManager: UsageStatsManager, now: Long): Long {
         val sevenDaysAgo = now - 7L * 24 * 60 * 60 * 1000L
         val stats = usageManager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, sevenDaysAgo, now)
             ?: return 0L
@@ -173,6 +309,26 @@ class PhoneUsageTracker(private val context: Context) {
             .filter { it.packageName != context.packageName && !isSystemNoisePackage(it.packageName) }
             .sumOf { it.totalTimeInForeground }
         return total / 7L
+    }
+
+    private fun isTrackablePackage(
+        pkg: String,
+        pm: PackageManager,
+        launcherPackages: Set<String>,
+    ): Boolean {
+        return pkg != context.packageName &&
+            !isSystemNoisePackage(pkg) &&
+            (launcherPackages.isEmpty() || pkg in launcherPackages || getApplicationInfoOrNull(pm, pkg) != null)
+    }
+
+    private fun startOfDayMillis(daysAgo: Int): Long {
+        return Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, -daysAgo)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
     }
 
     private fun queryLauncherPackages(pm: PackageManager): Set<String> {
@@ -197,9 +353,6 @@ class PhoneUsageTracker(private val context: Context) {
         } catch (_: PackageManager.NameNotFoundException) {
             null
         }
-
-    private fun isKnownUsefulApp(pm: PackageManager, pkg: String): Boolean =
-        getApplicationInfoOrNull(pm, pkg) != null
 
     private fun isSystemNoisePackage(pkg: String): Boolean {
         return pkg == "com.android.systemui" ||

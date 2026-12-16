@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -59,162 +58,13 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun CheckInEditorSheet(
-    initialMinutes: Int,
-    initialNote: String,
-    initialEnergy: String,
-    dailyGoalMinutes: Int,
-    onDismiss: () -> Unit,
-    onSave: (minutes: Int, note: String, energy: String) -> Unit,
-) {
-    BackHandler(onBack = onDismiss)
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val consistency = LocalConsistencyTokens.current
-
-    var minutesSlider by remember { mutableFloatStateOf(initialMinutes.toFloat().coerceIn(0f, 360f)) }
-    var noteText by remember { mutableStateOf(initialNote) }
-    var selectedEnergy by remember { mutableStateOf(initialEnergy.ifBlank { "Steady" }) }
-
-    val energyOptions = listOf("Sharp", "Steady", "Low")
-    val quickPresets = listOf(15, 30, 60, 90, 120, 180)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.outline)
-        },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(
-                text = "Today's Productive Check-In",
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            Text(
-                text = "Log how much focused work you completed today and jot a quick note for your streak.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Productive work",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = "${minutesSlider.roundToInt()} min / ${dailyGoalMinutes}m goal",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = consistency.primaryGreen,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            Slider(
-                value = minutesSlider,
-                onValueChange = { minutesSlider = (it / 5f).roundToInt() * 5f },
-                valueRange = 0f..360f,
-                colors = SliderDefaults.colors(
-                    thumbColor = consistency.primaryGreen,
-                    activeTrackColor = consistency.primaryGreen,
-                    inactiveTrackColor = consistency.empty,
-                ),
-                modifier = Modifier.testTag("checkin_minutes_slider"),
-            )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                quickPresets.forEach { preset ->
-                    FilterChip(
-                        selected = minutesSlider.roundToInt() == preset,
-                        onClick = { minutesSlider = preset.toFloat() },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = calmFilterChipColors(),
-                        label = { Text("${preset}m") },
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = noteText,
-                onValueChange = { noteText = it },
-                label = { Text("What did you focus on?") },
-                placeholder = { Text("e.g., Finished module refactor, 45m reading") },
-                maxLines = 3,
-                shape = RoundedCornerShape(12.dp),
-                colors = calmTextFieldColors(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("checkin_note_input"),
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Focus energy",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    energyOptions.forEach { option ->
-                        FilterChip(
-                            selected = selectedEnergy == option,
-                            onClick = { selectedEnergy = option },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = calmFilterChipColors(),
-                            label = { Text(option) },
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                CalmSecondaryButton(
-                    text = "Cancel",
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                )
-                CalmPrimaryButton(
-                    text = "Save Check-In",
-                    onClick = {
-                        onSave(minutesSlider.roundToInt(), noteText, selectedEnergy)
-                        onDismiss()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("save_checkin_button"),
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
 fun SettingsNudgeSheet(
     preferences: UserPreferences,
     onDismiss: () -> Unit,
     onUpdateGoal: (Int) -> Unit,
     onUpdateFocusPriority: (String) -> Unit,
     onUpdateThemeMode: (AppThemeMode) -> Unit,
+    onUpdateDefaultWidgetFocusMinutes: (Int) -> Unit,
     onUpdateNudgeSettings: (enabled: Boolean, hour: Int, minute: Int) -> Unit,
     onSendTestNudge: () -> Unit,
 ) {
@@ -223,8 +73,8 @@ fun SettingsNudgeSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val consistency = LocalConsistencyTokens.current
 
-    var goalMinutes by remember(preferences.dailyGoalMinutes) {
-        mutableStateOf(preferences.dailyGoalMinutes)
+    var goalSlider by remember(preferences.dailyGoalMinutes) {
+        mutableFloatStateOf(preferences.dailyGoalMinutes.toFloat())
     }
     var priorityText by remember(preferences.focusPriorityArea) {
         mutableStateOf(preferences.focusPriorityArea)
@@ -246,7 +96,8 @@ fun SettingsNudgeSheet(
         }
     }
 
-    val goalOptions = listOf(30, 60, 90, 120, 180)
+    val goalOptions = listOf(30, 60, 90, 120, 180, 240)
+    val widgetDurations = listOf(15, 25, 30, 45, 60)
     val reminderTimes = listOf(
         17 to 30,
         19 to 0,
@@ -273,7 +124,7 @@ fun SettingsNudgeSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "Settings & Nudges",
+                text = "Goals, Focus & Appearance",
                 style = MaterialTheme.typography.headlineSmall,
             )
 
@@ -305,9 +156,38 @@ fun SettingsNudgeSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Daily productive target",
-                    style = MaterialTheme.typography.titleMedium,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Daily productive target",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "${goalSlider.roundToInt()}m / day",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = consistency.primaryGreen,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Slider(
+                    value = goalSlider,
+                    onValueChange = {
+                        val snapped = ((it / 15f).roundToInt() * 15).coerceIn(15, 360)
+                        goalSlider = snapped.toFloat()
+                    },
+                    onValueChangeFinished = {
+                        onUpdateGoal(goalSlider.roundToInt())
+                    },
+                    valueRange = 15f..360f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = consistency.primaryGreen,
+                        activeTrackColor = consistency.primaryGreen,
+                        inactiveTrackColor = consistency.empty,
+                    ),
+                    modifier = Modifier.testTag("goal_slider"),
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -315,17 +195,22 @@ fun SettingsNudgeSheet(
                 ) {
                     goalOptions.forEach { mins ->
                         FilterChip(
-                            selected = goalMinutes == mins,
+                            selected = goalSlider.roundToInt() == mins,
                             onClick = {
-                                goalMinutes = mins
+                                goalSlider = mins.toFloat()
                                 onUpdateGoal(mins)
                             },
                             shape = RoundedCornerShape(10.dp),
                             colors = calmFilterChipColors(),
-                            label = { Text("${mins}m / day") },
+                            label = { Text("${mins}m") },
                         )
                     }
                 }
+                Text(
+                    text = "Adjusting your daily goal never alters past session records.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             OutlinedTextField(
@@ -346,6 +231,40 @@ fun SettingsNudgeSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
+            // Widget default focus duration
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = null,
+                        tint = consistency.primaryGreen,
+                    )
+                    Text(
+                        text = "Quick Focus widget duration",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    widgetDurations.forEach { mins ->
+                        FilterChip(
+                            selected = preferences.defaultWidgetFocusMinutes == mins,
+                            onClick = { onUpdateDefaultWidgetFocusMinutes(mins) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = calmFilterChipColors(),
+                            label = { Text("${mins}m") },
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -361,7 +280,7 @@ fun SettingsNudgeSheet(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Reminds you only when today's productive target isn't met yet.",
+                        text = "Notifies only when today's recorded focus is below threshold.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

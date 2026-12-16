@@ -20,8 +20,8 @@ class NudgeAlarmReceiver : BroadcastReceiver() {
                 if (!prefs.nudgesEnabled) return@launch
 
                 val dao = CadenceDatabase.getInstance(context).cadenceDao()
-                val todayCheckIn = dao.getCheckInOnce(DateKeyHelper.todayKey())
-                val loggedMinutes = todayCheckIn?.productiveMinutes ?: 0
+                val loggedSeconds = dao.getFocusedSecondsForDateOnce(DateKeyHelper.todayKey())
+                val loggedMinutes = loggedSeconds / 60
                 val threshold = (prefs.dailyGoalMinutes * 0.5f).toInt().coerceAtLeast(15)
 
                 if (loggedMinutes < threshold) {
@@ -35,18 +35,18 @@ class NudgeAlarmReceiver : BroadcastReceiver() {
                     val distractionMins = ((usage?.distractionMillis ?: 0L) / 60_000L).toInt()
 
                     val title = if (loggedMinutes == 0) {
-                        "Quick consistency check-in"
+                        "Quick focus check-in"
                     } else {
                         "Keep your momentum going"
                     }
                     val message = buildString {
                         if (loggedMinutes == 0) {
-                            append("You haven't logged productive work today. Even 15–20 min on ${prefs.focusPriorityArea} keeps your streak alive.")
+                            append("No focus sessions recorded yet today. A single Pomodoro block on ${prefs.focusPriorityArea} keeps your streak active.")
                         } else {
-                            append("You've logged ${loggedMinutes}m today (${remaining}m left to hit your ${prefs.dailyGoalMinutes}m goal).")
+                            append("You've recorded ${loggedMinutes}m of focus today (${remaining}m left to reach your ${prefs.dailyGoalMinutes}m target).")
                         }
                         if (distractionMins >= 30) {
-                            append(" Notice: ${distractionMins}m went to distraction apps today — a quick reset now will pay off.")
+                            append(" ${distractionMins}m went to distraction-tagged apps today.")
                         }
                     }
 

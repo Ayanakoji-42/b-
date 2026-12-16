@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +33,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,13 +48,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.data.repository.ConsistencyChartPoint
+import com.example.data.repository.DateKeyHelper
 import com.example.data.repository.DayConsistencyPoint
 import com.example.ui.theme.LocalConsistencyTokens
 import com.example.ui.theme.LocalReducedMotion
+import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -92,6 +98,7 @@ fun CalmPrimaryButton(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.primary,
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    content: (@Composable () -> Unit)? = null,
 ) {
     val reducedMotion = LocalReducedMotion.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -122,10 +129,14 @@ fun CalmPrimaryButton(
                 scaleY = scale
             },
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-        )
+        if (content != null) {
+            content()
+        } else {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
     }
 }
 
@@ -210,7 +221,7 @@ fun CalmFocusProgressRing(
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else 580,
+            durationMillis = if (reducedMotion) 0 else 560,
             easing = FastOutSlowInEasing,
         ),
         label = "focus_ring_progress",
@@ -256,8 +267,7 @@ fun CalmFocusProgressRing(
 }
 
 /**
- * Neutral card surface housing the green-themed 14-day consistency trend graph.
- * Gridlines, axes, and secondary text stay neutral grey; data curves, bars, and markers stay green.
+ * Smooth flowing green line graph for the Today dashboard (no square grids or heatmaps).
  */
 @Composable
 fun ConsistencyTrendGraphCard(
@@ -274,7 +284,7 @@ fun ConsistencyTrendGraphCard(
     val reveal by animateFloatAsState(
         targetValue = 1f,
         animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else 650,
+            durationMillis = if (reducedMotion) 0 else 620,
             easing = FastOutSlowInEasing,
         ),
         label = "graph_reveal",
@@ -290,12 +300,12 @@ fun ConsistencyTrendGraphCard(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "14-Day Consistency Graph",
+                    text = "14-Day Consistency",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Productive minutes vs. ${goalMinutes}m goal",
+                    text = "Recorded focus vs. ${goalMinutes}m daily goal",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -319,7 +329,7 @@ fun ConsistencyTrendGraphCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 14.dp, bottom = 8.dp)
-                .height(142.dp),
+                .height(136.dp),
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val chartW = size.width
@@ -329,7 +339,6 @@ fun ConsistencyTrendGraphCard(
                 val usableH = (chartH - topPad - bottomPad).coerceAtLeast(1f)
                 val baselineY = topPad + usableH
 
-                // Subtle neutral grey horizontal gridlines
                 listOf(0.25f, 0.5f, 0.75f).forEach { fraction ->
                     val y = topPad + usableH * fraction
                     drawLine(
@@ -340,7 +349,6 @@ fun ConsistencyTrendGraphCard(
                     )
                 }
 
-                // Neutral grey baseline axis
                 drawLine(
                     color = consistency.gridLine,
                     start = Offset(0f, baselineY),
@@ -348,13 +356,12 @@ fun ConsistencyTrendGraphCard(
                     strokeWidth = 1.dp.toPx(),
                 )
 
-                // Neutral grey dashed goal line
                 val goalY = topPad + usableH * (1f - (goalMinutes.toFloat() / maxScale).coerceIn(0f, 1f))
                 drawLine(
-                    color = consistency.axisLabel.copy(alpha = 0.6f),
+                    color = consistency.axisLabel.copy(alpha = 0.55f),
                     start = Offset(0f, goalY),
                     end = Offset(chartW, goalY),
-                    strokeWidth = 1.2.dp.toPx(),
+                    strokeWidth = 1.1.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
                 )
 
@@ -367,30 +374,7 @@ fun ConsistencyTrendGraphCard(
                         Offset(x, y)
                     }
 
-                    // Restrained green activity bars
-                    val barWidth = (stepX * 0.28f).coerceIn(4.dp.toPx(), 10.dp.toPx())
-                    points.forEachIndexed { idx, pt ->
-                        if (days[idx].minutes > 0) {
-                            drawLine(
-                                color = consistency.low.copy(alpha = 0.75f),
-                                start = Offset(pt.x, baselineY),
-                                end = Offset(pt.x, pt.y),
-                                strokeWidth = barWidth,
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                    }
-
-                    // Smooth natural sage green curve
-                    val linePath = Path().apply {
-                        moveTo(points.first().x, points.first().y)
-                        for (i in 1 until points.size) {
-                            val prev = points[i - 1]
-                            val curr = points[i]
-                            val midX = (prev.x + curr.x) / 2f
-                            cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
-                        }
-                    }
+                    val linePath = buildSmoothSplinePath(points, baselineY)
 
                     val fillPath = Path().apply {
                         addPath(linePath)
@@ -403,8 +387,8 @@ fun ConsistencyTrendGraphCard(
                         path = fillPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                consistency.primaryGreen.copy(alpha = 0.20f),
-                                consistency.subtleGreenSurface.copy(alpha = 0.02f),
+                                consistency.primaryGreen.copy(alpha = 0.18f),
+                                consistency.subtleGreenSurface.copy(alpha = 0.01f),
                             ),
                             startY = topPad,
                             endY = baselineY,
@@ -415,13 +399,12 @@ fun ConsistencyTrendGraphCard(
                         path = linePath,
                         color = consistency.primaryGreen,
                         style = Stroke(
-                            width = 2.4.dp.toPx(),
+                            width = 2.5.dp.toPx(),
                             cap = StrokeCap.Round,
                             join = StrokeJoin.Round,
                         ),
                     )
 
-                    // Achievement & activity dots
                     points.forEachIndexed { idx, pt ->
                         val active = days[idx].minutes > 0
                         val metGoal = days[idx].minutes >= goalMinutes
@@ -431,7 +414,7 @@ fun ConsistencyTrendGraphCard(
                                 active -> consistency.primaryGreen
                                 else -> consistency.empty
                             },
-                            radius = if (idx == points.lastIndex) 4.5.dp.toPx() else 2.8.dp.toPx(),
+                            radius = if (idx == points.lastIndex) 4.2.dp.toPx() else 2.6.dp.toPx(),
                             center = pt,
                         )
                     }
@@ -465,105 +448,306 @@ fun ConsistencyTrendGraphCard(
 }
 
 /**
- * Neutral card surface housing the 28-day green consistency heatmap grid.
+ * Interactive smooth green line chart for the dedicated Consistency Analytics screen.
+ * Supports tapping points to inspect exact date/period and recorded minutes, without distorting values.
  */
 @Composable
-fun ConsistencyMapCard(
-    days: List<DayConsistencyPoint>,
-    consistencyPercent: Int,
-    consistentDays: Int,
+fun InteractiveConsistencyLineChart(
+    points: List<ConsistencyChartPoint>,
+    goalReferenceMinutes: Int?,
     modifier: Modifier = Modifier,
 ) {
     val consistency = LocalConsistencyTokens.current
+    val reducedMotion = LocalReducedMotion.current
+    var selectedIndex by remember(points) {
+        mutableStateOf(
+            points.indexOfLast { !it.isBeforeRecordedHistory }.takeIf { it >= 0 },
+        )
+    }
 
-    CalmCard(
-        modifier = modifier.testTag("consistency_map_card"),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "28-Day Consistency Map",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "$consistentDays of last 14 days consistent",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            CalmTonalBadge(
-                text = "$consistencyPercent%",
-                containerColor = consistency.subtleGreenSurface,
-                contentColor = consistency.high,
-            )
-        }
+    val maxMinutes = (points.maxOfOrNull { it.minutes } ?: 0)
+        .let { max(it, goalReferenceMinutes ?: 0) }
+        .coerceAtLeast(30)
 
-        val rows = days.chunked(7)
-        Column(
+    val reveal by animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else 480,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "analytics_reveal",
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        val activePoint = selectedIndex?.let { points.getOrNull(it) }
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(bottom = 10.dp),
         ) {
-            rows.forEach { week ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    week.forEach { day ->
-                        val cellColor = when {
-                            day.minutes <= 0 -> consistency.empty
-                            day.ratio < 0.5f -> consistency.low
-                            day.ratio < 1f -> consistency.moderate
-                            else -> consistency.high
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1.45f)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(cellColor),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (activePoint != null) {
+                    Column {
+                        Text(
+                            text = activePoint.detailDateLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = when {
+                                activePoint.isBeforeRecordedHistory -> "No tracking history for this earlier period"
+                                activePoint.sessionsCount > 0 -> "${activePoint.sessionsCount} session(s) recorded"
+                                else -> "0 sessions recorded"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Text(
+                        text = if (activePoint.isBeforeRecordedHistory) {
+                            "—"
+                        } else {
+                            DateKeyHelper.formatMinutesCompact(activePoint.minutes)
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = consistency.primaryGreen,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                } else {
+                    Text(
+                        text = "Tap any point along the line to inspect date & focus duration",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(185.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MapLegendItem(color = consistency.empty, label = "None")
-            MapLegendItem(color = consistency.low, label = "Low")
-            MapLegendItem(color = consistency.moderate, label = "Moderate")
-            MapLegendItem(color = consistency.high, label = "Goal")
+            // Left Y-axis labels
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(end = 8.dp, top = 8.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                Text(
+                    text = DateKeyHelper.formatMinutesCompact(maxMinutes),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = consistency.axisLabel,
+                )
+                Text(
+                    text = DateKeyHelper.formatMinutesCompact(maxMinutes / 2),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = consistency.axisLabel,
+                )
+                Text(
+                    text = "0m",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = consistency.axisLabel,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(points) {
+                            detectTapGestures { offset ->
+                                if (points.isEmpty()) return@detectTapGestures
+                                val stepX = if (points.size > 1) size.width.toFloat() / (points.size - 1) else size.width.toFloat()
+                                var nearestIdx = 0
+                                var minDist = Float.MAX_VALUE
+                                points.forEachIndexed { idx, _ ->
+                                    val x = if (points.size > 1) idx * stepX else size.width / 2f
+                                    val dist = abs(offset.x - x)
+                                    if (dist < minDist) {
+                                        minDist = dist
+                                        nearestIdx = idx
+                                    }
+                                }
+                                selectedIndex = nearestIdx
+                            }
+                        },
+                ) {
+                    val chartW = size.width
+                    val chartH = size.height
+                    val topPad = 12.dp.toPx()
+                    val bottomPad = 12.dp.toPx()
+                    val usableH = (chartH - topPad - bottomPad).coerceAtLeast(1f)
+                    val baselineY = topPad + usableH
+
+                    // Subtle grey gridlines
+                    listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { fraction ->
+                        val y = topPad + usableH * fraction
+                        drawLine(
+                            color = consistency.gridLine.copy(alpha = if (fraction == 1f) 1f else 0.65f),
+                            start = Offset(0f, y),
+                            end = Offset(chartW, y),
+                            strokeWidth = if (fraction == 1f) 1.dp.toPx() else 0.8.dp.toPx(),
+                        )
+                    }
+
+                    if (goalReferenceMinutes != null && goalReferenceMinutes > 0 && goalReferenceMinutes <= maxMinutes) {
+                        val goalY = topPad + usableH * (1f - (goalReferenceMinutes.toFloat() / maxMinutes.toFloat()))
+                        drawLine(
+                            color = consistency.axisLabel.copy(alpha = 0.5f),
+                            start = Offset(0f, goalY),
+                            end = Offset(chartW, goalY),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
+                        )
+                    }
+
+                    if (points.isNotEmpty()) {
+                        val stepX = if (points.size > 1) chartW / (points.size - 1) else chartW
+                        val offsets = points.mapIndexed { idx, pt ->
+                            val x = if (points.size > 1) idx * stepX else chartW / 2f
+                            val ratio = (pt.minutes.toFloat() / maxMinutes.toFloat()).coerceIn(0f, 1f) * reveal
+                            val y = topPad + usableH * (1f - ratio)
+                            Offset(x, y)
+                        }
+
+                        if (offsets.size >= 2) {
+                            val linePath = buildSmoothSplinePath(offsets, baselineY)
+                            val fillPath = Path().apply {
+                                addPath(linePath)
+                                lineTo(offsets.last().x, baselineY)
+                                lineTo(offsets.first().x, baselineY)
+                                close()
+                            }
+
+                            drawPath(
+                                path = fillPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        consistency.primaryGreen.copy(alpha = 0.22f),
+                                        consistency.subtleGreenSurface.copy(alpha = 0.02f),
+                                    ),
+                                    startY = topPad,
+                                    endY = baselineY,
+                                ),
+                            )
+
+                            drawPath(
+                                path = linePath,
+                                color = consistency.primaryGreen,
+                                style = Stroke(
+                                    width = 2.6.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                            )
+                        }
+
+                        val showAllDots = points.size <= 31
+                        offsets.forEachIndexed { idx, pt ->
+                            val isSelected = idx == selectedIndex
+                            val hasActivity = points[idx].minutes > 0
+                            if (isSelected) {
+                                drawLine(
+                                    color = consistency.primaryGreen.copy(alpha = 0.35f),
+                                    start = Offset(pt.x, topPad),
+                                    end = Offset(pt.x, baselineY),
+                                    strokeWidth = 1.2.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
+                                )
+                                drawCircle(
+                                    color = consistency.primaryGreen.copy(alpha = 0.22f),
+                                    radius = 9.dp.toPx(),
+                                    center = pt,
+                                )
+                                drawCircle(
+                                    color = consistency.high,
+                                    radius = 4.6.dp.toPx(),
+                                    center = pt,
+                                )
+                            } else if (showAllDots || hasActivity) {
+                                drawCircle(
+                                    color = if (hasActivity) consistency.primaryGreen else consistency.empty,
+                                    radius = if (hasActivity) 2.8.dp.toPx() else 2.dp.toPx(),
+                                    center = pt,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // X-axis boundary + midpoint labels
+        if (points.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 38.dp, top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = points.first().axisLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = consistency.axisLabel,
+                )
+                if (points.size >= 3) {
+                    Text(
+                        text = points[points.size / 2].axisLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = consistency.axisLabel,
+                    )
+                }
+                Text(
+                    text = points.last().axisLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = consistency.primaryGreen,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
     }
 }
 
-@Composable
-private fun MapLegendItem(color: Color, label: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(color),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+/**
+ * Clamped Catmull-Rom-style smooth cubic Bezier curve that never overshoots below baseline
+ * or distorts actual values.
+ */
+fun buildSmoothSplinePath(
+    points: List<Offset>,
+    baselineY: Float,
+): Path {
+    return Path().apply {
+        if (points.isEmpty()) return@apply
+        moveTo(points.first().x, points.first().y)
+        for (i in 1 until points.size) {
+            val prev = points[i - 1]
+            val curr = points[i]
+            val midX = (prev.x + curr.x) / 2f
+            cubicTo(
+                midX,
+                prev.y.coerceAtMost(baselineY),
+                midX,
+                curr.y.coerceAtMost(baselineY),
+                curr.x,
+                curr.y.coerceAtMost(baselineY),
+            )
+        }
     }
 }
 

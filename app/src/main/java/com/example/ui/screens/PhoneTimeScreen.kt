@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,14 +21,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,20 +40,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.usage.AppUsageItem
 import com.example.data.usage.PhoneUsageSummary
+import com.example.data.usage.TimeOfDayUsageBucket
 import com.example.data.usage.UsageBucket
 import com.example.ui.CadenceUiState
 import com.example.ui.components.CalmCard
 import com.example.ui.components.CalmPrimaryButton
 import com.example.ui.components.CalmSecondaryButton
 import com.example.ui.components.CalmSegmentedBar
+import com.example.ui.components.CalmTonalBadge
 import com.example.ui.theme.LocalConsistencyTokens
+import java.util.Locale
 
 @Composable
 fun PhoneTimeScreen(
@@ -69,7 +73,8 @@ fun PhoneTimeScreen(
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 640.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("phone_time_lazy_column"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -89,13 +94,15 @@ fun PhoneTimeScreen(
                     )
                 }
 
-                uiState.assistantBrief?.let { brief ->
-                    item(key = "usage_assistant_focus") {
-                        FocusRecommendationCard(
-                            whereTimeIsGoing = brief.whereTimeIsGoing,
-                            whereToFocusMost = brief.whereToFocusMost,
-                            isSamplePlaceholder = brief.isSamplePlaceholder,
-                        )
+                if (usage.timeOfDayToday.isNotEmpty()) {
+                    item(key = "time_of_day_card") {
+                        TimeOfDayAnalysisCard(usage = usage)
+                    }
+                }
+
+                if (usage.weeklyDailyTotals.any { it.totalMillis > 0L }) {
+                    item(key = "weekly_pattern_card") {
+                        WeeklyPatternCard(usage = usage)
                     }
                 }
 
@@ -106,11 +113,11 @@ fun PhoneTimeScreen(
                             .padding(horizontal = 2.dp, vertical = 2.dp),
                     ) {
                         Text(
-                            text = "Detected Phone Activity",
+                            text = "Applications by Usage Duration",
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
-                            text = "Tap any app's tag to reclassify it",
+                            text = "Sorted by foreground time · tap any tag to adjust category",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -128,10 +135,13 @@ fun PhoneTimeScreen(
                     ) { item ->
                         AppUsageRow(
                             item = item,
-                            totalMillis = usage.totalScreenMillis,
                             onCycleBucket = { onCycleAppBucket(item) },
                         )
                     }
+                }
+
+                item(key = "usage_limitations_card") {
+                    UsagePrivacyAndLimitationsCard()
                 }
             }
 
@@ -168,12 +178,12 @@ private fun UsagePermissionCard(
         Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = "Detect Where Your Phone Time Goes",
+            text = "Phone Usage Intelligence",
             style = MaterialTheme.typography.headlineSmall,
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Grant Android Usage Access so b² can summarize time spent across every app on your phone and show where you should focus most.",
+            text = "Grant Android Usage Access so b² can summarize local screen time per application and time of day—without guessing or fabricating usage data.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -197,7 +207,7 @@ private fun UsagePermissionCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = "Stays 100% private on your phone. b² only reads foreground app durations.",
+                    text = "Reads foreground app durations locally only. No messages, passwords, keystrokes, or in-app content are ever inspected or sent off your phone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -250,7 +260,7 @@ private fun PhoneUsageOverviewCard(
     val neutralRatio = usage.neutralMillis.toFloat() / total.toFloat()
     val distRatio = usage.distractionMillis.toFloat() / total.toFloat()
 
-    CalmCard {
+    CalmCard(modifier = Modifier.testTag("phone_usage_overview_card")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -267,9 +277,17 @@ private fun PhoneUsageOverviewCard(
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
                 )
-                if (usage.sevenDayAvgMillis > 0L) {
+                val comparisonParts = buildList {
+                    if (usage.yesterdayScreenMillis > 0L) {
+                        add("Yesterday: ${formatDuration(usage.yesterdayScreenMillis)}")
+                    }
+                    if (usage.sevenDayAvgMillis > 0L) {
+                        add("7d avg: ${formatDuration(usage.sevenDayAvgMillis)}")
+                    }
+                }
+                if (comparisonParts.isNotEmpty()) {
                     Text(
-                        text = "7-day daily avg: ${formatDuration(usage.sevenDayAvgMillis)}",
+                        text = comparisonParts.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -338,6 +356,169 @@ private fun PhoneUsageOverviewCard(
 }
 
 @Composable
+private fun TimeOfDayAnalysisCard(
+    usage: PhoneUsageSummary,
+) {
+    val consistency = LocalConsistencyTokens.current
+    val maxBucketMillis = usage.timeOfDayToday.maxOfOrNull {
+        maxOf(it.todayMillis, it.weeklyAvgMillis)
+    }?.coerceAtLeast(60_000L) ?: 60_000L
+
+    CalmCard(modifier = Modifier.testTag("time_of_day_card")) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Schedule,
+                contentDescription = null,
+                tint = consistency.primaryGreen,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "Time-of-Day Breakdown",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+
+        if (usage.peakWindowToday != null || usage.recurringPeakWindowWeekly != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            val summaryText = buildList {
+                usage.peakWindowToday?.let { add("Peak today: ${it.label} (${it.rangeLabel})") }
+                usage.recurringPeakWindowWeekly?.let { add("7d recurring peak: ${it.label}") }
+            }.joinToString(" · ")
+            Text(
+                text = summaryText,
+                style = MaterialTheme.typography.bodySmall,
+                color = consistency.primaryGreen,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            usage.timeOfDayToday.forEach { bucket: TimeOfDayUsageBucket ->
+                val isPeak = bucket.window == usage.peakWindowToday && bucket.todayMillis > 0L
+                val fraction = (bucket.todayMillis.toFloat() / maxBucketMillis.toFloat()).coerceIn(0f, 1f)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = bucket.window.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isPeak) consistency.primaryGreen else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = bucket.window.rangeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = formatDuration(bucket.todayMillis),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (bucket.weeklyAvgMillis > 0L) {
+                                Text(
+                                    text = "7d avg ${formatDuration(bucket.weeklyAvgMillis)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        color = if (isPeak) consistency.primaryGreen else consistency.secondaryGreen.copy(alpha = 0.7f),
+                        trackColor = consistency.empty,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyPatternCard(
+    usage: PhoneUsageSummary,
+) {
+    val consistency = LocalConsistencyTokens.current
+    val maxDayMillis = usage.weeklyDailyTotals.maxOfOrNull { it.totalMillis }?.coerceAtLeast(60_000L) ?: 60_000L
+
+    CalmCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(
+                    text = "7-Day Screen Time Pattern",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = "${usage.trackedDaysCount} day(s) of local OS usage events available",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (usage.sevenDayAvgMillis > 0L) {
+                CalmTonalBadge(
+                    text = "Avg ${formatDuration(usage.sevenDayAvgMillis)}",
+                    containerColor = consistency.subtleGreenSurface,
+                    contentColor = consistency.high,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            usage.weeklyDailyTotals.forEach { day ->
+                val ratio = (day.totalMillis.toFloat() / maxDayMillis.toFloat()).coerceIn(0f, 1f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = day.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(52.dp),
+                    )
+                    LinearProgressIndicator(
+                        progress = { ratio },
+                        color = consistency.primaryGreen,
+                        trackColor = consistency.empty,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                    Text(
+                        text = if (day.totalMillis > 0L) formatDuration(day.totalMillis) else "—",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.width(48.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BucketStatPill(
     label: String,
     millis: Long,
@@ -368,67 +549,8 @@ private fun BucketStatPill(
 }
 
 @Composable
-private fun FocusRecommendationCard(
-    whereTimeIsGoing: String,
-    whereToFocusMost: String,
-    isSamplePlaceholder: Boolean,
-) {
-    val consistency = LocalConsistencyTokens.current
-
-    CalmCard {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(20.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(consistency.primaryGreen),
-            )
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = consistency.primaryGreen,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = "Where You Should Focus",
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = whereTimeIsGoing,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = whereToFocusMost,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = consistency.primaryGreen,
-        )
-
-        if (isSamplePlaceholder) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.assistant_firebase_notice),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun AppUsageRow(
     item: AppUsageItem,
-    totalMillis: Long,
     onCycleBucket: () -> Unit,
 ) {
     val consistency = LocalConsistencyTokens.current
@@ -442,67 +564,70 @@ private fun AppUsageRow(
         UsageBucket.NEUTRAL -> MaterialTheme.colorScheme.surfaceVariant
         UsageBucket.DISTRACTION -> consistency.distractionTone.copy(alpha = 0.14f)
     }
-    val sharePct = if (totalMillis > 0L) {
-        ((item.durationMillis.toFloat() / totalMillis.toFloat()) * 100f).toInt()
-    } else {
-        0
-    }
 
-    CalmCard(
-        cornerRadius = 12.dp,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-    ) {
+    CalmCard(contentPadding = PaddingValues(14.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
+            Column(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(bucketContainer),
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = item.appName.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = bucketColor,
-                )
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.appName,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val metaParts = buildList {
+                    add(item.categoryLabel)
+                    add(String.format(Locale.US, "%.0f%% of tracked", item.percentageOfTotal))
+                    if (item.sessionCount > 0) {
+                        add("${item.sessionCount} session${if (item.sessionCount == 1) "" else "s"}")
+                    }
+                }
                 Text(
-                    text = "${formatDuration(item.durationMillis)} • $sharePct% • ${item.categoryLabel}",
+                    text = metaParts.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            Surface(
-                onClick = onCycleBucket,
-                shape = RoundedCornerShape(10.dp),
-                color = bucketContainer,
-                border = BorderStroke(1.dp, bucketColor.copy(alpha = 0.25f)),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("app_bucket_${item.packageName}"),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                Text(
+                    text = formatDuration(item.durationMillis),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = bucketContainer,
+                    border = BorderStroke(1.dp, bucketColor.copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onCycleBucket),
                 ) {
-                    Text(
-                        text = item.bucket.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = bucketColor,
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                    ) {
+                        Text(
+                            text = item.bucket.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = bucketColor,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         }
@@ -510,43 +635,68 @@ private fun AppUsageRow(
 }
 
 @Composable
-private fun EmptyUsageStateCard(onRefresh: () -> Unit) {
-    CalmCard(contentPadding = PaddingValues(24.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+private fun UsagePrivacyAndLimitationsCard() {
+    CalmCard(
+        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        contentPadding = PaddingValues(14.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
         ) {
             Icon(
-                imageVector = Icons.Rounded.PhoneAndroid,
+                imageVector = Icons.Rounded.Info,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(18.dp),
             )
-            Text(
-                text = "No significant app usage recorded yet today",
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                text = "As you use apps across your phone today, b² will automatically categorize and summarize them here.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            CalmSecondaryButton(
-                text = "Refresh",
-                onClick = onRefresh,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Privacy & UsageStats Limitations",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Android UsageStatsManager provides app foreground event timestamps only (typically retained ~7 days by the OS) and does not reveal in-app content, messages, keystrokes, or whether usage inside an app was productive or distracting. All analysis runs locally on your phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
-private fun formatDuration(millis: Long): String {
+@Composable
+private fun EmptyUsageStateCard(onRefresh: () -> Unit) {
+    CalmCard {
+        Text(
+            text = "No foreground app activity detected yet today",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Once you open apps on your device, b² summarizes local foreground durations and time-of-day patterns here.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        CalmSecondaryButton(
+            text = "Refresh Usage",
+            onClick = onRefresh,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+fun formatDuration(millis: Long): String {
     val totalMinutes = (millis / 60_000L).toInt()
     val hours = totalMinutes / 60
-    val mins = totalMinutes % 60
+    val minutes = totalMinutes % 60
     return when {
-        hours > 0 -> "${hours}h ${mins}m"
-        totalMinutes > 0 -> "${mins}m"
+        hours > 0 && minutes > 0 -> "${hours}h ${minutes}m"
+        hours > 0 -> "${hours}h"
+        totalMinutes > 0 -> "${totalMinutes}m"
+        millis > 0L -> "<1m"
         else -> "0m"
     }
 }
